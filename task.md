@@ -1,0 +1,21 @@
+# Tasks
+
+- [x] Create Laravel 11 Project
+- [x] Configure Database
+- [x] Implement Custom Authentication (`Pegawai` model)
+- [x] Implement Glassmorphism Login Page
+- [x] Fix Session / Cache errors on login
+- [x] **Fase 2: Modul Data Pegawai**
+  - [x] Install Livewire 3
+  - [x] Buat Livewire Component `PegawaiIndex`
+  - [x] Update Layout Sidebar dengan rute menu
+  - [x] Desain Tabel Data Pegawai (Search & Pagination)
+  - [x] Buat Modal Form Tambah & Edit Data Pegawai
+  - [x] Logic CRUD (Create, Read, Update, Delete) Pegawai
+  - [x] Filter Instansi Pegawai
+- [ ] **Fase 3: Modul Absensi**
+  - [ ] Buat Model `PegawaiAbsen` dan `JenisAbsen`
+  - [ ] Buat Livewire Component `AbsensiIndex`
+  - [ ] Desain Halaman Riwayat Absensi
+  - [ ] Buat Filter Rentang Tanggal (Date Range)
+  - [ ] Integrasikan ke Layout Sidebar

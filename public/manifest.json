@@ -1,0 +1,25 @@
+{
+  "name": "Haimob - Presensi & Kinerja Dinas Kesehatan Jawa Barat",
+  "short_name": "Haimob Jabar",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0d9488",
+  "description": "Aplikasi Presensi GPS, Swafoto, dan Pelaporan Kinerja Pegawai Dinas Kesehatan Provinsi Jawa Barat",
+  "icons": [
+    {
+      "src": "images/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "images/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
