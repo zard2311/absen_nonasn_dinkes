@@ -160,6 +160,7 @@
                     <input
                         type="text"
                         x-model="form.tempat"
+                        maxlength="50"
                         required
                         placeholder="Contoh: Ruang Rapat Lt. 2 / Dinkes Jabar"
                         class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-sm font-medium"
@@ -509,6 +510,7 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
         webcamStream: null,
         facingMode: 'environment',
         switchingCamera: false,
+        compressing: false,
         submitting: false,
         resultMessage: '',
         resultSuccess: false,
@@ -547,9 +549,16 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
 
             // Kompresi otomatis foto galeri agar tidak melebihi batas upload PHP/server (10MB -> ~200KB)
             if (file.type && file.type.startsWith('image/')) {
+                this.compressing = true;
                 const reader = new FileReader();
+                reader.onerror = () => {
+                    this.compressing = false;
+                };
                 reader.onload = (e) => {
                     const img = new Image();
+                    img.onerror = () => {
+                        this.compressing = false;
+                    };
                     img.onload = () => {
                         const canvas = document.createElement('canvas');
                         const MAX_DIM = 1280;
@@ -578,6 +587,7 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
                                 this.fileBlob = blob;
                                 this.fileName = 'kegiatan_' + Date.now() + '.jpg';
                             }
+                            this.compressing = false;
                         }, 'image/jpeg', 0.82);
                     };
                     img.src = e.target.result;
@@ -706,8 +716,18 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
             this.submitting = true;
             this.resultMessage = '';
 
+            // Tunggu sebentar jika foto masih dalam proses kompresi
+            let waitCount = 0;
+            while (this.compressing && waitCount < 30) {
+                await new Promise(r => setTimeout(r, 100));
+                waitCount++;
+            }
+
+            const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            const activeToken = (csrfMeta && csrfMeta.getAttribute('content')) || this.csrfToken;
+
             const formData = new FormData();
-            formData.append('_token', this.csrfToken);
+            formData.append('_token', activeToken);
             formData.append('tanggal', this.form.tanggal);
             formData.append('kegiatan', this.form.kegiatan);
             formData.append('jam_mulai', this.form.jam_mulai);
@@ -719,18 +739,60 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
                 formData.append('foto', this.fileBlob, this.fileName || 'kegiatan.jpg');
             }
 
+            let submitUrl = '{{ route("kegiatan.simpan") }}';
+            if (window.location.protocol === 'https:' && submitUrl.startsWith('http://')) {
+                submitUrl = submitUrl.replace(/^http:\/\//, 'https://');
+            }
+
             try {
-                const resp = await fetch('{{ route("kegiatan.simpan") }}', {
+                const resp = await fetch(submitUrl, {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
-                        'Accept': 'application/json'
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': activeToken,
                     },
                     body: formData
                 });
 
-                const data = await resp.json();
+                const rawText = await resp.text();
+                let data = null;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    data = null;
+                }
+
+                if (!data) {
+                    this.resultSuccess = false;
+                    if (resp.redirected && resp.url && resp.url.includes('/login')) {
+                        this.resultMessage = 'Sesi login Anda telah berakhir. Silakan muat ulang halaman dan login kembali.';
+                    } else if (resp.status === 419) {
+                        this.resultMessage = 'Token keamanan / sesi halaman telah kedaluwarsa (419). Silakan muat ulang (refresh) halaman lalu coba simpan lagi.';
+                    } else if (resp.status === 401) {
+                        this.resultMessage = 'Sesi login Anda telah berakhir (401). Silakan login kembali.';
+                    } else if (resp.status === 413) {
+                        this.resultMessage = 'Ukuran foto terlalu besar untuk batas upload server (413). Gunakan foto dengan ukuran lebih kecil.';
+                    } else if (resp.status === 403) {
+                        this.resultMessage = 'Permintaan ditolak oleh server / firewall (403). Coba ubah teks/foto atau hubungi admin.';
+                    } else if (resp.status >= 500) {
+                        this.resultMessage = `Terjadi kesalahan pada server (HTTP ${resp.status}). Silakan coba lagi atau hubungi admin.`;
+                    } else {
+                        this.resultMessage = `Respon server tidak sesuai format (HTTP ${resp.status}). Silakan muat ulang halaman dan coba lagi.`;
+                    }
+                    console.error('Simpan kegiatan non-JSON response:', resp.status, resp.url, rawText.slice(0, 500));
+                    return;
+                }
+
+                if (resp.status === 419) {
+                    this.resultSuccess = false;
+                    this.resultMessage = 'Token keamanan / sesi halaman telah kedaluwarsa (419). Silakan muat ulang (refresh) halaman lalu coba simpan lagi.';
+                    return;
+                }
+
                 this.resultSuccess = !!data.success;
-                this.resultMessage = data.message || (data.errors ? Object.values(data.errors).flat().join(', ') : 'Terjadi kesalahan saat menyimpan data.');
+                this.resultMessage = data.message || (data.errors ? Object.values(data.errors).flat().join(', ') : `Terjadi kesalahan saat menyimpan data (HTTP ${resp.status}).`);
                 this.hasNotAbsen = !!data.has_not_absen;
 
                 if (data.success) {
@@ -741,8 +803,9 @@ function kegiatanApp(csrfToken, hasAbsenHariIni, isAdmin) {
                     }, 1200);
                 }
             } catch (err) {
+                console.error('Simpan kegiatan fetch error:', err);
                 this.resultSuccess = false;
-                this.resultMessage = 'Gagal menyimpan kegiatan. Periksa koneksi Anda.';
+                this.resultMessage = 'Gagal terhubung ke server (' + (err && err.message ? err.message : 'Network error') + '). Periksa koneksi Anda atau muat ulang halaman.';
             } finally {
                 this.submitting = false;
             }

@@ -1121,8 +1121,11 @@ function absenApp(lokasiData, jenisAbsen, csrfToken, isAdmin, defaultShiftId, pe
             this.submitting = true;
             this.resultMessage = '';
 
+            const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+            const activeToken = (csrfMeta && csrfMeta.getAttribute('content')) || this.csrfToken;
+
             const formData = new FormData();
-            formData.append('_token', this.csrfToken);
+            formData.append('_token', activeToken);
             formData.append('foto', this.photoBlob, 'selfie.jpg');
             formData.append('lat', this.userLat);
             formData.append('lng', this.userLng);
@@ -1147,16 +1150,55 @@ function absenApp(lokasiData, jenisAbsen, csrfToken, isAdmin, defaultShiftId, pe
                 formData.append('bypass', '1');
             }
 
+            let submitUrl = '{{ route("absen.store") }}';
+            if (window.location.protocol === 'https:' && submitUrl.startsWith('http://')) {
+                submitUrl = submitUrl.replace(/^http:\/\//, 'https://');
+            }
+
             try {
-                const resp = await fetch('{{ route("absen.store") }}', {
+                const resp = await fetch(submitUrl, {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: {
-                        'Accept': 'application/json'
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': activeToken,
                     },
                     body: formData
                 });
 
-                const data = await resp.json();
+                const rawText = await resp.text();
+                let data = null;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    data = null;
+                }
+
+                if (!data || resp.status === 419) {
+                    let errMsg = `Respon server tidak sesuai format (HTTP ${resp.status}). Silakan muat ulang halaman.`;
+                    if (resp.redirected && resp.url && resp.url.includes('/login')) {
+                        errMsg = 'Sesi login Anda telah berakhir. Silakan login kembali.';
+                    } else if (resp.status === 419) {
+                        errMsg = 'Token keamanan / sesi kedaluwarsa (419). Silakan muat ulang (refresh) halaman lalu coba lagi.';
+                    } else if (resp.status === 413) {
+                        errMsg = 'Ukuran foto terlalu besar untuk batas upload server (413).';
+                    } else if (resp.status >= 500) {
+                        errMsg = `Terjadi kesalahan di server (HTTP ${resp.status}). Silakan coba lagi atau hubungi admin.`;
+                    }
+                    this.resultSuccess = false;
+                    this.resultMessage = errMsg;
+                    this.toastSuccess = false;
+                    this.toastTitle = '❌ Presensi Gagal';
+                    this.toastMessage = errMsg;
+                    this.toastDetailJam = '';
+                    this.toastDetailShift = '';
+                    this.toastDetailJenis = '';
+                    this.showToast = true;
+                    console.error('Presensi non-JSON response:', resp.status, resp.url, rawText.slice(0, 500));
+                    return;
+                }
+
                 this.resultSuccess = data.success;
                 this.resultMessage = data.message;
 
